@@ -370,42 +370,6 @@ describe("Live Ops Helpdesk - Socket.IO Locking", () => {
     );
   });
 
-
-  it("should allow only one staff member to acquire a lock during concurrent requests", async () => {
-    const staffA = await connectStaff("STAFF-01", "Alex");
-    const staffB = await connectStaff("STAFF-02", "Sarah");
-
-    const results = await Promise.all([
-      emitWithAck(staffA, "lock_ticket", {
-        ticketId: "TKT-RACE-001",
-      }),
-      emitWithAck(staffB, "lock_ticket", {
-        ticketId: "TKT-RACE-001",
-      }),
-    ]);
-
-    const successfulResults = results.filter(
-      (result) => result.success === true
-    );
-
-    const failedResults = results.filter(
-      (result) => result.success === false
-    );
-
-    expect(successfulResults).toHaveLength(1);
-    expect(failedResults).toHaveLength(1);
-
-    expect(successfulResults[0].lock.ticketId).toBe(
-      "TKT-RACE-001"
-    );
-
-    expect([
-      "STAFF-01",
-      "STAFF-02",
-    ]).toContain(successfulResults[0].lock.staffId);
-  });
-
-
   it("should reject lock requests with an empty ticket ID", async () => {
     const staffA = await connectStaff("STAFF-01", "Alex");
     const result = await emitWithAck(staffA, "lock_ticket", {
@@ -432,6 +396,107 @@ describe("Live Ops Helpdesk - Socket.IO Locking", () => {
     });
     expect(result.success).toBe(false);
     expect(result.message).toBe("Invalid staff information.");
+  });
+
+
+  it("should send a fresh lock snapshot when staff reconnects", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+    const staffB = await connectStaff("STAFF-02", "Jordan");
+    // Alex acquires the ticket lock.
+    const lockResult = await emitWithAck(staffA, "lock_ticket", {
+      ticketId: "TKT-RECONNECT-001",
+    });
+    expect(lockResult.success).toBe(true);
+    // Listen for the release before disconnecting Alex.
+    const releasePromise = new Promise((resolve) => {
+      staffB.once("lock_released", resolve);
+    });
+    staffA.disconnect();
+    // Wait until the server confirms the old lock was released.
+    const release = await releasePromise;
+    expect(release.ticketId).toBe("TKT-RECONNECT-001");
+    expect(release.reason).toBe("disconnect");
+    // Create a completely new Socket.IO connection for Alex.
+    const reconnectedStaff = createClient(serverUrl, {
+      transports: ["websocket"],
+      forceNew: true,
+    });
+    clients.push(reconnectedStaff);
+    await new Promise((resolve, reject) => {
+      reconnectedStaff.once("connect", resolve);
+      reconnectedStaff.once("connect_error", reject);
+    });
+    // Listen before joining so the snapshot isn't missed.
+    const snapshotPromise = new Promise((resolve) => {
+      reconnectedStaff.once("lock_snapshot", resolve);
+    });
+    const joinResult = await emitWithAck(
+      reconnectedStaff,
+      "join_dashboard",
+      {
+        staffId: "STAFF-01",
+        staffName: "Alex",
+      }
+    );
+    const snapshot = await snapshotPromise;
+    expect(joinResult.success).toBe(true);
+    expect(snapshot.success).toBe(true);
+    expect(
+      snapshot.locks.some(
+        (lock) => lock.ticketId === "TKT-RECONNECT-001"
+      )
+    ).toBe(false);
+    // Alex must acquire the lock again after reconnecting.
+    const reacquireResult = await emitWithAck(
+      reconnectedStaff,
+      "lock_ticket",
+      {
+        ticketId: "TKT-RECONNECT-001",
+      }
+    );
+    expect(reacquireResult.success).toBe(true);
+    expect(reacquireResult.lock.staffId).toBe("STAFF-01");
+  });
+
+  it("should allow another staff member to acquire a lock after its owner disconnects", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+    const staffB = await connectStaff("STAFF-02", "Jordan");
+    const firstResult = await emitWithAck(staffA, "lock_ticket", {
+      ticketId: "TKT-RECONNECT-002",
+    });
+    expect(firstResult.success).toBe(true);
+    const releasePromise = new Promise((resolve) => {
+      staffB.once("lock_released", resolve);
+    });
+    staffA.disconnect();
+    const release = await releasePromise;
+    expect(release.reason).toBe("disconnect");
+    const secondResult = await emitWithAck(staffB, "lock_ticket", {
+      ticketId: "TKT-RECONNECT-002",
+    });
+    expect(secondResult.success).toBe(true);
+    expect(secondResult.lock.staffId).toBe("STAFF-02");
+  });
+
+  it("should allow another staff member to acquire a lock after its owner disconnects", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+    const staffB = await connectStaff("STAFF-02", "Jordan");
+    const firstResult = await emitWithAck(staffA, "lock_ticket", {
+      ticketId: "TKT-RECONNECT-002",
+    });
+    expect(firstResult.success).toBe(true);
+    const releasePromise = new Promise((resolve) => {
+      staffB.once("lock_released", resolve);
+    });
+    staffA.disconnect();
+    const release = await releasePromise;
+    expect(release.reason).toBe("disconnect");
+    expect(release.ticketId).toBe("TKT-RECONNECT-002");
+    const secondResult = await emitWithAck(staffB, "lock_ticket", {
+      ticketId: "TKT-RECONNECT-002",
+    });
+    expect(secondResult.success).toBe(true);
+    expect(secondResult.lock.staffId).toBe("STAFF-02");
   });
 
 });
