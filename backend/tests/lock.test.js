@@ -315,4 +315,123 @@ describe("Live Ops Helpdesk - Socket.IO Locking", () => {
     expect(release.reason).toBe("disconnect");
   });
 
+
+  it("should handle repeated lock requests from the same staff member", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+
+    const firstResult = await emitWithAck(staffA, "lock_ticket", {
+      ticketId: "TKT-EDGE-001",
+    });
+
+    const secondResult = await emitWithAck(staffA, "lock_ticket", {
+      ticketId: "TKT-EDGE-001",
+    });
+
+    expect(firstResult.success).toBe(true);
+    expect(firstResult.alreadyOwned).toBe(false);
+
+    expect(secondResult.success).toBe(true);
+    expect(secondResult.alreadyOwned).toBe(true);
+
+    expect(secondResult.lock.ticketId).toBe("TKT-EDGE-001");
+    expect(secondResult.lock.staffId).toBe("STAFF-01");
+  });
+
+  it("should allow only one staff member to acquire a lock during concurrent requests", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+    const staffB = await connectStaff("STAFF-02", "Jordan");
+
+    const results = await Promise.all([
+      emitWithAck(staffA, "lock_ticket", {
+        ticketId: "TKT-RACE-001",
+      }),
+      emitWithAck(staffB, "lock_ticket", {
+        ticketId: "TKT-RACE-001",
+      }),
+    ]);
+
+    const successfulResults = results.filter(
+      (result) => result.success === true
+    );
+
+    const failedResults = results.filter(
+      (result) => result.success === false
+    );
+
+    expect(successfulResults).toHaveLength(1);
+    expect(failedResults).toHaveLength(1);
+
+    expect(
+      successfulResults[0].lock.ticketId
+    ).toBe("TKT-RACE-001");
+
+    expect(failedResults[0].message).toBe(
+      "Ticket is already locked by another staff member."
+    );
+  });
+
+
+  it("should allow only one staff member to acquire a lock during concurrent requests", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+    const staffB = await connectStaff("STAFF-02", "Sarah");
+
+    const results = await Promise.all([
+      emitWithAck(staffA, "lock_ticket", {
+        ticketId: "TKT-RACE-001",
+      }),
+      emitWithAck(staffB, "lock_ticket", {
+        ticketId: "TKT-RACE-001",
+      }),
+    ]);
+
+    const successfulResults = results.filter(
+      (result) => result.success === true
+    );
+
+    const failedResults = results.filter(
+      (result) => result.success === false
+    );
+
+    expect(successfulResults).toHaveLength(1);
+    expect(failedResults).toHaveLength(1);
+
+    expect(successfulResults[0].lock.ticketId).toBe(
+      "TKT-RACE-001"
+    );
+
+    expect([
+      "STAFF-01",
+      "STAFF-02",
+    ]).toContain(successfulResults[0].lock.staffId);
+  });
+
+
+  it("should reject lock requests with an empty ticket ID", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+    const result = await emitWithAck(staffA, "lock_ticket", {
+      ticketId: "",
+    });
+    expect(result.success).toBe(false);
+    expect(result.message).toBe("Invalid ticket ID.");
+  });
+
+  it("should reject lock requests with an invalid ticket ID type", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+    const result = await emitWithAck(staffA, "lock_ticket", {
+      ticketId: 12345,
+    });
+    expect(result.success).toBe(false);
+    expect(result.message).toBe("Invalid ticket ID.");
+  });
+
+  it("should reject dashboard joins with invalid staff information", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+    const result = await emitWithAck(staffA, "join_dashboard", {
+      staffId: "",
+      staffName: "Alex",
+    });
+    expect(result.success).toBe(false);
+    expect(result.message).toBe("Invalid staff information.");
+  });
+
 });

@@ -92,7 +92,18 @@ export const registerSocketHandlers = (io) => {
 
       if (!result.success) {
         if (typeof callback === "function") {
-          callback(result);
+          callback({
+            success: false,
+            message: result.message,
+            lock: result.lock
+              ? {
+                  ticketId: ticketId.trim(),
+                  staffId: result.lock.staffId,
+                  staffName: result.lock.staffName,
+                  lockedAt: result.lock.lockedAt,
+                }
+              : null,
+          });
         }
         return;
       }
