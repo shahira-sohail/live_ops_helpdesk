@@ -196,4 +196,123 @@ describe("Live Ops Helpdesk - Socket.IO Locking", () => {
     expect(result.success).toBe(false);
     expect(result.message).toContain("Join the dashboard");
   });
+
+
+  it("should broadcast lock updates to all connected staff members", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+    const staffB = await connectStaff("STAFF-02", "Jordan");
+
+    const updatePromise = new Promise((resolve) => {
+      staffB.once("lock_updated", resolve);
+    });
+
+    const result = await emitWithAck(staffA, "lock_ticket", {
+      ticketId: "TKT-SYNC-001",
+    });
+
+    const update = await updatePromise;
+
+    expect(result.success).toBe(true);
+    expect(update.ticketId).toBe("TKT-SYNC-001");
+    expect(update.staffId).toBe("STAFF-01");
+    expect(update.staffName).toBe("Alex");
+    expect(update.locked).toBe(true);
+  });
+
+
+  it("should broadcast ticket unlock events to all connected staff members", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+    const staffB = await connectStaff("STAFF-02", "Jordan");
+
+    await emitWithAck(staffA, "lock_ticket", {
+      ticketId: "TKT-SYNC-002",
+    });
+
+    const releasePromise = new Promise((resolve) => {
+      staffB.once("lock_released", resolve);
+    });
+
+    const result = await emitWithAck(staffA, "unlock_ticket", {
+      ticketId: "TKT-SYNC-002",
+    });
+
+    const release = await releasePromise;
+
+    expect(result.success).toBe(true);
+    expect(release.ticketId).toBe("TKT-SYNC-002");
+    expect(release.staffId).toBe("STAFF-01");
+    expect(release.reason).toBe("manual");
+  });
+
+
+  it("should send existing active locks to a newly joined staff member", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+
+    await emitWithAck(staffA, "lock_ticket", {
+      ticketId: "TKT-SYNC-003",
+    });
+
+    // Connect Staff B without joining the dashboard yet.
+    const staffB = createClient(serverUrl, {
+      transports: ["websocket"],
+      forceNew: true,
+    });
+
+    clients.push(staffB);
+
+    await new Promise((resolve, reject) => {
+      staffB.once("connect", resolve);
+      staffB.once("connect_error", reject);
+    });
+
+    // Listen before sending join_dashboard.
+    const snapshotPromise = new Promise((resolve) => {
+      staffB.once("lock_snapshot", resolve);
+    });
+
+    const joinResult = await emitWithAck(
+      staffB,
+      "join_dashboard",
+      {
+        staffId: "STAFF-02",
+        staffName: "Jordan",
+      }
+    );
+
+    const snapshot = await snapshotPromise;
+
+    expect(joinResult.success).toBe(true);
+    expect(snapshot.success).toBe(true);
+
+    const existingLock = snapshot.locks.find(
+      (lock) => lock.ticketId === "TKT-SYNC-003"
+    );
+
+    expect(existingLock).toBeDefined();
+    expect(existingLock.staffId).toBe("STAFF-01");
+    expect(existingLock.staffName).toBe("Alex");
+  });
+
+
+  it("should broadcast lock release when staff disconnects", async () => {
+    const staffA = await connectStaff("STAFF-01", "Alex");
+    const staffB = await connectStaff("STAFF-02", "Jordan");
+
+    await emitWithAck(staffA, "lock_ticket", {
+      ticketId: "TKT-SYNC-004",
+    });
+
+    const releasePromise = new Promise((resolve) => {
+      staffB.once("lock_released", resolve);
+    });
+
+    staffA.disconnect();
+
+    const release = await releasePromise;
+
+    expect(release.ticketId).toBe("TKT-SYNC-004");
+    expect(release.staffId).toBe("STAFF-01");
+    expect(release.reason).toBe("disconnect");
+  });
+
 });
