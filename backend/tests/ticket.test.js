@@ -246,7 +246,8 @@ describe("Ticket API", () => {
     expect(mockTicket.findByIdAndUpdate).not.toHaveBeenCalled();
   });
 
-  it("should delete a ticket successfully", async () => {
+  it("should delete an unlocked ticket successfully", async () => {
+    mockGetLock.mockReturnValue(null);
     mockTicket.findByIdAndDelete.mockResolvedValue(savedTicket);
 
     const response = await request(app)
@@ -254,5 +255,29 @@ describe("Ticket API", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
+
+    expect(mockGetLock).toHaveBeenCalledWith(savedTicket._id);
+    expect(mockTicket.findByIdAndDelete).toHaveBeenCalledWith(
+      savedTicket._id
+    );
+  });
+
+  it("should reject deletion when ticket is locked", async () => {
+    mockGetLock.mockReturnValue({
+      staffId: "STAFF-01",
+      socketId: "socket-123",
+    });
+
+    const response = await request(app)
+      .delete(`/api/tickets/${savedTicket._id}`);
+
+    expect(response.status).toBe(423);
+    expect(response.body.success).toBe(false);
+
+    expect(response.body.message).toBe(
+      "Cannot delete a locked ticket. Unlock it first."
+    );
+
+    expect(mockTicket.findByIdAndDelete).not.toHaveBeenCalled();
   });
 });

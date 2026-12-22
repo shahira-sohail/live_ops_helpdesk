@@ -204,6 +204,13 @@ export const deleteTicket = async (req, res) => {
       message: "Invalid ticket ID",
     });
   }
+  const lock = getLock(id);
+  if(lock){
+    return res.status(423).json({
+      success: false,
+      message: "Cannot delete a locked ticket. Unlock it first.",
+    });
+  }
 
   const ticket = await Ticket.findByIdAndDelete(id);
 
