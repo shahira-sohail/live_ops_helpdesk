@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, Search, Wifi, WifiOff } from "lucide-react";
 
@@ -437,6 +436,7 @@ const Dashboard = () => {
                   lock={lockMap.get(ticket._id)}
                   currentStaff={staff}
                   currentSocketId={socketId}
+                  isConnected={isConnected}
                   onLock={handleLock}
                   onUnlock={handleUnlock}
                   onEdit={() => handleEdit(ticket)}
