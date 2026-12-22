@@ -1,7 +1,7 @@
-
 import mongoose from "mongoose";
 import { z } from "zod";
 import Ticket from "../models/Ticket.js";
+import { getLock } from "../services/lockService.js";
 
 const ticketSchema = z.object({
   ticketNumber: z.string().trim().min(1).max(30),
@@ -136,6 +136,38 @@ export const updateTicket = async (req, res) => {
       success: false,
       message: "Invalid update data",
       errors: validation.error.issues,
+    });
+  }
+
+  const staffId = req.get("x-staff-id")?.trim();
+  const socketId = req.get("x-socket-id")?.trim();
+  if (!staffId || staffId.length > 50) {
+    return res.status(400).json({
+      success: false,
+      message: "Valid staff ID is required",
+    });
+  }
+
+  if (!socketId || socketId.length > 100) {
+    return res.status(400).json({
+      success: false,
+      message: "Valid socket ID is required",
+    });
+  }
+
+  const lock = getLock(id);
+
+  if (!lock) {
+    return res.status(423).json({
+      success: false,
+      message: "Ticket is not locked",
+    });
+  }
+
+  if (lock.staffId !== staffId || lock.socketId !== socketId) {
+    return res.status(423).json({
+      success: false,
+      message: "You do not own this ticket lock",
     });
   }
 

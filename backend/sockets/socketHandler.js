@@ -84,8 +84,10 @@ export const registerSocketHandlers = (io) => {
         return;
       }
 
+      const normalizedTicketId = ticketId.trim();
+
       const result = acquireLock(
-        ticketId.trim(),
+        normalizedTicketId,
         staff,
         socket.id
       );
@@ -97,7 +99,8 @@ export const registerSocketHandlers = (io) => {
             message: result.message,
             lock: result.lock
               ? {
-                  ticketId: ticketId.trim(),
+                  ticketId: normalizedTicketId,
+                  socketId: result.lock.socketId,
                   staffId: result.lock.staffId,
                   staffName: result.lock.staffName,
                   lockedAt: result.lock.lockedAt,
@@ -110,7 +113,8 @@ export const registerSocketHandlers = (io) => {
 
       if (!result.alreadyOwned) {
         io.emit("lock_updated", {
-          ticketId: ticketId.trim(),
+          ticketId: normalizedTicketId,
+          socketId: socket.id,
           staffId: staff.staffId,
           staffName: staff.staffName,
           lockedAt: result.lock.lockedAt,
@@ -123,7 +127,8 @@ export const registerSocketHandlers = (io) => {
           success: true,
           alreadyOwned: result.alreadyOwned,
           lock: {
-            ticketId: ticketId.trim(),
+            ticketId: normalizedTicketId,
+            socketId: socket.id,
             staffId: staff.staffId,
             staffName: staff.staffName,
             lockedAt: result.lock.lockedAt,

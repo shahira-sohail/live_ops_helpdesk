@@ -5,6 +5,7 @@ export const getAllLocks = () => {
   return Array.from(activeLocks.entries()).map(
     ([ticketId, lock]) => ({
       ticketId,
+      socketId: lock.socketId,
       staffId: lock.staffId,
       staffName: lock.staffName,
       lockedAt: lock.lockedAt,
